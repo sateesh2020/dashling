@@ -17,6 +17,6 @@
     "site": "node scripts/build-site.mjs"
   },
   "devDependencies": {
-    "ws": "^8.18.0"
+    "ws": "^8.23.1"
   }
 }
