@@ -11,6 +11,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <script src="/compat.js"></script>
+<script src="/schedule.js"></script>
 <script src="/theme-boot.js"></script>
 <link rel="stylesheet" href="/style.css">
 <title>Dashling</title>
@@ -260,6 +261,14 @@
         <div id="tm-presets" class="row"><button class="btn btn-outline btn-sm preset" data-min="1">1m</button><button class="btn btn-outline btn-sm preset" data-min="5">5m</button><button class="btn btn-outline btn-sm preset" data-min="10">10m</button><button class="btn btn-outline btn-sm preset" data-min="25">25m</button></div>
         <div class="row"><button id="tm-toggle" class="btn btn-default btn-lg">Start</button><button id="tm-reset" class="btn btn-secondary btn-lg">Reset</button></div>
       </article>
+      <article data-w="capture" class="card m12 w6 capture-card"><div class="card-head"><h2>Quick capture</h2><span class="muted" id="cap-sub"></span></div>
+        <textarea id="cap-input" class="textarea cap-input" placeholder="Jot something down…" maxlength="1000" rows="3"></textarea>
+        <div class="row cap-bar"><button id="cap-save" class="btn btn-default">Save</button><button id="cap-voice" class="btn btn-secondary btn-icon" aria-label="Dictate a note" hidden></button><span id="cap-msg" class="muted"></span></div>
+        <p id="cap-hint" class="muted cap-hint">Tip: tap the microphone key on your keyboard to dictate. (The mic button needs HTTPS and a browser with speech recognition.)</p>
+        <ul id="cap-list" class="cap-list"></ul>
+        <div class="row cap-bar"><button id="cap-copy" class="btn btn-outline btn-sm">Copy as Markdown</button><button id="cap-dl" class="btn btn-outline btn-sm">Download .md</button><button id="cap-clear" class="btn btn-outline btn-sm">Clear all</button></div></article>
+      <article data-w="meeting" class="card m12 w6"><div class="card-head"><h2>Meeting</h2><span class="muted" id="mt-sub"></span></div>
+        <div id="mt-tiles" class="tiles"></div><p id="mt-msg" class="muted"></p></article>
       <article data-w="notes" class="card m12 w6 notes-card"><div class="card-head"><h2>Notes</h2><span class="muted">saved on your server</span></div>
         <textarea id="notes" class="textarea" placeholder="Scratchpad…" maxlength="20000"></textarea></article>
     

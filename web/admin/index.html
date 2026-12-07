@@ -13,6 +13,7 @@
   <nav class="tabs" id="tabs">
     <button data-t="layout" class="on">Layout</button>
     <button data-t="conn">Connections</button>
+    <button data-t="alerts">Alerts</button>
     <button data-t="devices">Devices</button>
     <button data-t="diag">Diagnostics</button>
     <button data-t="logs">Logs</button>
@@ -52,6 +53,20 @@
   <section id="t-conn" hidden>
     <p class="muted">Saved in the data volume (secrets never leave the server and are not shown again). Changes apply immediately, no restart.</p>
     <div class="grid" id="conn-grid"></div>
+  </section>
+
+  <!-- ALERTS -->
+  <section id="t-alerts" hidden>
+    <div class="panel">
+      <div class="head"><h2>Alert rules</h2>
+        <span class="actions"><span id="al-dirty" class="badge warn" hidden>Unsaved changes</span>
+          <select id="al-preset" aria-label="Add a rule from a preset"></select>
+          <button id="al-check" class="btn">Check now</button><button id="al-save" class="btn primary" disabled>Save rules</button></span></div>
+      <p class="muted">The server checks enabled rules once a minute, even when no panel is open, and posts to the Inbox page (and its toast) on your devices. A rule fires once when its metric has been past the threshold for the number of minutes you set, then stays quiet until the metric returns to normal. With no enabled rules the server does no extra work.</p>
+      <ul id="al-list" class="list al-list"></ul>
+      <p id="al-empty" class="muted" hidden>No rules yet. Pick a preset above to start.</p>
+      <p id="al-last" class="hint"></p>
+    </div>
   </section>
 
   <!-- DEVICES -->

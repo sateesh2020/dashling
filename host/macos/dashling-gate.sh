@@ -193,6 +193,24 @@ AS
   mute)
     osascript -e 'set volume output muted (not (output muted of (get volume settings)))' && echo ok
     ;;
+  mic-get)
+    # the Mac has no input-mute flag, so "muted" means the input volume is 0
+    v=$(osascript -e 'input volume of (get volume settings)' 2>/dev/null)
+    case "$v" in ''|*[!0-9]*) echo "mic_none=1" ;; *) [ "$v" -eq 0 ] && echo "mic_muted=1" || echo "mic_muted=0" ;; esac
+    ;;
+  mic-toggle)
+    # mute = remember the level and set 0; unmute = put the level back (75 if unknown)
+    f="$HOME/.dashling/mic-prev"
+    v=$(osascript -e 'input volume of (get volume settings)' 2>/dev/null)
+    case "$v" in ''|*[!0-9]*) echo "no microphone input found" >&2; exit 1 ;; esac
+    if [ "$v" -eq 0 ]; then
+      p=$(cat "$f" 2>/dev/null); case "$p" in ''|*[!0-9]*) p=75 ;; esac; [ "$p" -lt 5 ] && p=75
+      osascript -e "set volume input volume $p" && echo "mic_muted=0"
+    else
+      mkdir -p "$HOME/.dashling" && echo "$v" > "$f"
+      osascript -e "set volume input volume 0" && echo "mic_muted=1"
+    fi
+    ;;
   sleep-display)
     pmset displaysleepnow && echo ok
     ;;

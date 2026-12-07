@@ -12,6 +12,8 @@ export const LAYOUT = cleanLayout({ pages: ORDER.map((id) => ({ ...byId.get(id),
 // The photo frame first, so the Personal page opens on something pretty.
 LAYOUT.pages.find((p) => p.id === 'personal').widgets = ['photos', 'checklist', 'counter', 'quote'].map((id) => ({ id }));
 const STORE = D.store();
+let micMuted = false;                                   // the demo mic and the captured notes live in memory only
+let captures = [{ id: 'c1', ts: Date.now() - 3600_000, text: 'Order M3 heat-set inserts', src: 'text' }];
 
 const ok = (body, status = 200) => ({ status, type: 'application/json', body: JSON.stringify(body) });
 const svg = (body) => ({ status: 200, type: 'image/svg+xml', body });
@@ -32,6 +34,12 @@ export function route({ method, pathname: p, searchParams, authorized, body = {}
     case '/api/display': return ok(D.display());
     case '/api/docker': return ok(D.docker());
     case '/api/calendar': return ok(D.calendar(now));
+    case '/api/mic': return ok({ mic: { none: false, muted: micMuted } });
+    case '/api/action': if (body.action === 'mic') { micMuted = !micMuted; return ok({ ok: true, muted: micMuted }); } return ok({ ok: true });
+    case '/api/captures':
+      if (method === 'POST') { const text = String(body.text || '').trim().slice(0, 1000); if (!text) return ok({ error: 'nothing to save' }, 400); captures.push({ id: 'c' + now, ts: now, text, src: body.src === 'voice' ? 'voice' : 'text' }); captures = captures.slice(-50); return ok({ ok: true }); }
+      if (method === 'DELETE') { const id = searchParams.get('id'); captures = id === 'all' ? [] : captures.filter((c) => c.id !== id); return ok({ ok: true }); }
+      return ok({ items: captures.slice().reverse() });
     case '/api/obs': return ok(method === 'POST' ? { ok: true } : D.obs());
     case '/api/nowplaying': return ok(D.nowplaying(now));
     case '/api/artwork': return svg(D.artworkSvg());
