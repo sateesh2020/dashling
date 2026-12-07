@@ -78,6 +78,7 @@ switch -Regex ($cmd) {
   '^(lock|sleep-display|mute|nowplaying|artwork)$' { Session $cmd }
   '^media (playpause|next|prev)$' { Session $cmd }
   '^volume-set (\d|\d\d|100)$' { Session $cmd }
+  '^(mic-get|mic-toggle)$' { Refuse 'microphone mute is not supported on Windows yet' 1 }
   '^media-seek \d{1,5}$' { Refuse 'seeking is not supported on Windows yet' 1 }
   '^calendar$' { KV cal_unsupported 1 }
 

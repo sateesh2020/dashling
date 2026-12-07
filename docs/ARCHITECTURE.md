@@ -35,6 +35,9 @@ A single-page app with no framework and no build step.
 - `host.js` (`HostConnector`): runs gate commands over SSH, parses their `key=value` output, caches results so many viewers share one call, and **validates arguments a second time** before building a command (`control()`, `killProc()`).
 - `extras.js`: Hacker News, RSS/Atom (with a hand-rolled parser), exchange rates, air quality, and `safeFetchText`, which refuses anything but `https://` to public addresses (SSRF protection).
 - `obs.js`: an obs-websocket v5 client with a lazy, shared connection.
+- `alerts.js`: the alert rules (validation, fire-once-after-N-minutes logic, readings from host data). Pure, no I/O. `index.js` runs the one-minute check, and only while a rule is enabled.
+
+`web/deck.js` holds the Meeting deck and Quick capture widgets; `web/schedule.js` is the day/night theme logic, a classic script so `theme-boot.js` can use it before first paint.
 
 ### `host/`: the monitored computer
 - One **gate** per OS (`macos/dashling-gate.sh`, `linux/dashling-gate.sh`, `windows/dashling-gate.ps1`). Same commands, same output keys. Where something doesn't exist on an OS the gate prints an explicit marker (`fan_none=1`, `cal_unsupported=1`) and the UI says so.
@@ -65,6 +68,7 @@ gates) must change too. Big numbers are printed as plain integers.
 | `calendar` | `ev=start\|end\|allday\|calendar\|title` lines, or `cal_empty` / `cal_denied` / `cal_unsupported` / `cal_setup` |
 | `docker-ps` | `name\|state\|status\|image` lines, or `docker_down=1` |
 | `nowplaying` | `src title artist album duration elapsed rate` (nothing when idle) |
+| `mic-get` / `mic-toggle` | `mic_muted=0\|1`, or `mic_none=1` (macOS and Linux; Windows refuses) |
 
 ## Trust boundaries
 

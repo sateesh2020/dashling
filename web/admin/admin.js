@@ -17,13 +17,13 @@ function toast(msg, bad) { const t = $('toast'); t.textContent = msg; t.classNam
 const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, true); } };
 
 // ---------------------------------------------------------------- tabs
-const TABS = ['layout', 'conn', 'devices', 'diag', 'logs'];
+const TABS = ['layout', 'conn', 'alerts', 'devices', 'diag', 'logs'];
 function tab(name) {
   if (!TABS.includes(name)) name = 'layout';
   for (const t of TABS) $('t-' + t).hidden = t !== name;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === name));
   location.hash = name;
-  if (name === 'devices') loadDevices(); if (name === 'diag') { loadDiag(); runChecks(); } if (name === 'logs') loadLogs(); if (name === 'conn') loadConn();
+  if (name === 'devices') loadDevices(); if (name === 'diag') { loadDiag(); runChecks(); } if (name === 'logs') loadLogs(); if (name === 'conn') loadConn(); if (name === 'alerts') loadAlerts();
 }
 $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) tab(b.dataset.t); });
 
@@ -198,6 +198,62 @@ function connCard(s) {
 }
 function renderConn() { $('conn-grid').replaceChildren(...SECTIONS.map(connCard)); }
 async function loadConn() { CONN = await api('connections'); renderConn(); }
+
+
+// ---------------------------------------------------------------- alerts
+let AL = { rules: [], metrics: {}, levels: [], last: { at: 0, values: {} }, active: [] }, alOrig = '';
+const PRESETS = [
+  ['CPU stuck high', { metric: 'cpu', op: '>', value: 90, forMin: 5, level: 'warn' }],
+  ['Memory nearly full', { metric: 'mem', op: '>', value: 90, forMin: 5, level: 'warn' }],
+  ['Disk nearly full', { metric: 'disk', op: '>', value: 90, forMin: 0, repeatMin: 1440, level: 'warn' }],
+  ['Battery low (on battery)', { metric: 'batt', op: '<', value: 15, forMin: 0, level: 'error' }],
+  ['Core too hot', { metric: 'temp', op: '>', value: 90, forMin: 2, level: 'error' }],
+  ['A container stopped', { metric: 'docker_down', op: '>', value: 0, forMin: 1, level: 'warn' }],
+  ['Computer unreachable', { metric: 'host_offline', op: '>', value: 0, forMin: 3, level: 'error' }],
+  ['3D print finished', { metric: 'print_done', op: '>', value: 0, forMin: 0, level: 'info' }],
+];
+const alSnap = () => JSON.stringify(AL.rules);
+function alDirty() { const d = alSnap() !== alOrig; $('al-dirty').hidden = !d; $('al-save').disabled = !d; }
+function alField(label, input) { const f = el('label', 'al-f'); f.append(el('span', 'muted', label), input); return f; }
+function alNum(rule, key, min, max, step = 1) { const i = el('input'); i.type = 'number'; i.min = min; i.max = max; i.step = step; i.value = rule[key]; i.addEventListener('input', () => { rule[key] = i.value === '' ? '' : Number(i.value); alDirty(); }); return i; }
+function alSel(rule, key, opts) { const s = el('select'); for (const [v, t] of opts) { const o = el('option', '', t); o.value = v; s.append(o); } s.value = rule[key]; s.addEventListener('change', () => { rule[key] = s.value; alDirty(); alRender(); }); return s; }
+function alRender() {
+  const ul = $('al-list'); ul.replaceChildren(); $('al-empty').hidden = AL.rules.length > 0;
+  for (const r of AL.rules) {
+    const m = AL.metrics[r.metric] || { label: r.metric, unit: '' }, li = el('li', 'al-rule');
+    const on = el('input'); on.type = 'checkbox'; on.checked = r.enabled; on.title = 'Enabled'; on.addEventListener('change', () => { r.enabled = on.checked; alDirty(); });
+    const name = el('input'); name.type = 'text'; name.maxLength = 40; name.value = r.name; name.addEventListener('input', () => { r.name = name.value; alDirty(); });
+    const target = el('input'); target.type = 'text'; target.maxLength = 62; target.placeholder = 'any container'; target.value = r.target || ''; target.addEventListener('input', () => { r.target = target.value.trim(); alDirty(); });
+    const rm = el('button', 'btn sm danger', 'Remove'); rm.addEventListener('click', () => { AL.rules = AL.rules.filter(x => x !== r); alDirty(); alRender(); });
+    const cur = AL.last.values?.[r.metric], live = el('span', 'badge' + (AL.active.includes(r.id) ? ' warn' : ''), AL.active.includes(r.id) ? 'firing' : cur == null ? 'no reading' : `now ${cur}${m.unit}`);
+    const resolved = el('input'); resolved.type = 'checkbox'; resolved.checked = r.notifyResolved; resolved.addEventListener('change', () => { r.notifyResolved = resolved.checked; alDirty(); });
+    const top = el('div', 'al-top'); top.append(on, name, live, rm);
+    const grid = el('div', 'al-grid');
+    grid.append(alField('Watch', alSel(r, 'metric', Object.entries(AL.metrics).map(([k, v]) => [k, v.label]))), alField('When', alSel(r, 'op', [['>', 'goes above'], ['<', 'drops below']])), alField(`Threshold${m.unit ? ' (' + m.unit + ')' : ''}`, alNum(r, 'value', -1000000, 1000000, 'any')));
+    if (r.metric === 'docker_down') grid.append(alField('Container name', target));
+    grid.append(alField('For at least (min)', alNum(r, 'forMin', 0, 120)), alField('Remind every (min, 0 = never)', alNum(r, 'repeatMin', 0, 1440)), alField('Level', alSel(r, 'level', AL.levels.map(x => [x, x]))));
+    const res = el('label', 'chk'); res.append(resolved, document.createTextNode('Also tell me when it is back to normal')); grid.append(res);
+    li.append(top, grid); ul.append(li);
+  }
+  $('al-last').textContent = AL.last.at ? `Last check ${new Date(AL.last.at).toLocaleTimeString()}.` : 'No check has run yet (it runs a minute after the first rule is enabled).';
+}
+async function loadAlerts() {
+  const r = await api('alerts'); AL = { ...AL, ...r }; alOrig = alSnap();
+  $('al-preset').replaceChildren(new Option('Add a rule…', ''), ...PRESETS.map(([n], i) => new Option(n, String(i))));
+  alRender(); alDirty();
+}
+$('al-preset').addEventListener('change', () => {
+  const p = PRESETS[Number($('al-preset').value)]; $('al-preset').value = ''; if (!p) return;
+  if (AL.rules.length >= 20) return toast('Up to 20 rules', true);
+  AL.rules.push({ id: '', enabled: true, name: p[0], target: '', forMin: 0, repeatMin: 0, level: 'warn', notifyResolved: false, ...p[1] }); alDirty(); alRender();
+});
+$('al-save').addEventListener('click', guard(async () => {
+  const r = await api('alerts', 'PUT', { rules: AL.rules }); AL.rules = r.rules; alOrig = alSnap(); alDirty(); alRender(); toast('Rules saved');
+}));
+$('al-check').addEventListener('click', guard(async () => {
+  if (alSnap() !== alOrig) throw new Error('Save your changes first: the check runs the saved rules');
+  const r = await api('alerts/check', 'POST'); AL.last = r.last; AL.active = r.active; alRender(); toast(r.last.at ? 'Checked' : 'No enabled rules to check');
+}));
 
 // ---------------------------------------------------------------- devices
 const when = t => new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });

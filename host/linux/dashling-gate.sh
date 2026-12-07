@@ -138,6 +138,17 @@ case "$cmd" in
     elif have amixer; then amixer sset Master "${n}%" >/dev/null && echo ok
     else echo "install pulseaudio-utils (pactl) or alsa-utils" >&2; exit 1; fi
     ;;
+  mic-get)
+    if have pactl; then m=$(pactl get-source-mute @DEFAULT_SOURCE@ 2>/dev/null | awk '{print $2}')
+      case "$m" in yes) echo "mic_muted=1" ;; no) echo "mic_muted=0" ;; *) echo "mic_none=1" ;; esac
+    else echo "mic_none=1"; fi
+    ;;
+  mic-toggle)
+    have pactl || { echo "install pulseaudio-utils (pactl)" >&2; exit 1; }
+    pactl set-source-mute @DEFAULT_SOURCE@ toggle || exit 1
+    m=$(pactl get-source-mute @DEFAULT_SOURCE@ 2>/dev/null | awk '{print $2}')
+    [ "$m" = yes ] && echo "mic_muted=1" || echo "mic_muted=0"
+    ;;
   mute)
     if have pactl; then pactl set-sink-mute @DEFAULT_SINK@ toggle && echo ok
     elif have amixer; then amixer sset Master toggle >/dev/null && echo ok

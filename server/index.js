@@ -8,6 +8,7 @@ import { HostConnector } from './host.js';
 import { ObsClient } from './obs.js';
 import { safeFetchText, parseFeed, hackerNews, exchangeRates, airQuality } from './extras.js';
 import { cleanLayout, DEFAULT_LAYOUT } from '../web/widgets.js';
+import { METRICS, LEVELS, cleanAlerts, step, sourcesNeeded, readings, dockerDown } from './alerts.js';
 
 // last 300 log lines, shown on the admin page
 const LOGS = [];
@@ -56,6 +57,7 @@ function webhookAuthed(req) {
   return given.length === WEBHOOK.length && crypto.timingSafeEqual(given, WEBHOOK);
 }
 const inbox = []; let inboxId = 0;           // last 20 notifications, memory only
+const notify = (title, message, level = 'info') => { inbox.unshift({ id: ++inboxId, ts: Date.now(), title: clip(title, 80), message: clip(message, 300), level }); inbox.length = Math.min(inbox.length, 20); };
 const values = new Map();                     // up to 20 named values pushed by automations
 const clip = (v, n) => String(v ?? '').slice(0, n);
 
@@ -181,6 +183,35 @@ async function cachedFetch(key, ttl, fn) {
 }
 async function getSettings() { try { return JSON.parse(await fs.readFile(SETTINGS, 'utf8')); } catch { return {}; } }
 async function saveSettings(s) { await fs.writeFile(SETTINGS, JSON.stringify(s)); }
+
+// ---------- quick capture: short timestamped notes, kept in the data volume. A script on the computer can pull them with the webhook key.
+const CAPTURES = path.join(DATA, 'captures.json'), MAX_CAPTURES = 200, MAX_CAPTURE = 1000;
+async function loadCaptures() { try { const l = JSON.parse(await fs.readFile(CAPTURES, 'utf8')); return Array.isArray(l) ? l : []; } catch { return []; } }
+async function saveCaptures(list) { await atomicWrite(CAPTURES, JSON.stringify(list)); }
+const captureMarkdown = items => items.map(c => `- ${new Date(c.ts).toISOString().slice(0, 16)}Z ${c.src === 'voice' ? '(voice) ' : ''}${c.text.replace(/\r?\n/g, '\n  ')}`).join('\n') + (items.length ? '\n' : '');
+
+// ---------- alerts: configurable rules, checked every minute on the server, only while at least one rule is enabled
+const alertMem = new Map(), alertLast = { at: 0, values: {} };
+async function alertTick() {
+  const rules = (((await getSettings()).alerts || {}).rules || []).filter(r => r.enabled);
+  if (!rules.length) return alertLast;
+  const need = sourcesNeeded(rules), raw = {};
+  if (host.enabled && need.has('stats')) { try { raw.stats = await host.stats(); } catch { raw.statsFailed = true; } }
+  if (host.enabled && need.has('temps')) raw.temps = await host.temps().catch(() => null);
+  if (host.enabled && need.has('docker')) raw.docker = await host.docker().catch(() => null);
+  if (printerOn && need.has('printer')) raw.printer = await printer().catch(() => null);
+  const v = readings(raw), now = Date.now();
+  for (const r of rules) {
+    const val = r.metric === 'docker_down' && v._docker ? dockerDown(v._docker, r.target) : v[r.metric];
+    const out = step(r, val, alertMem.get(r.id) ?? alertMem.set(r.id, {}).get(r.id), now);
+    if (out?.fire) { notify('Alert', out.message, r.level); console.log('Alert fired: ' + out.message); }
+    else if (out?.resolved) notify('Resolved', out.message, 'info');
+  }
+  for (const id of [...alertMem.keys()]) if (!rules.some(r => r.id === id)) alertMem.delete(id);
+  const { _docker, ...shown } = v; alertLast.at = now; alertLast.values = shown;
+  return alertLast;
+}
+setInterval(() => alertTick().catch(e => console.error('alert check failed: ' + e.message)), 60_000).unref();
 
 // Weather via Open-Meteo (no API key). Only the saved city's coordinates leave this server.
 let wxCache = null;
@@ -360,7 +391,7 @@ async function printerAction(name) {
 
 // ---------- shortcuts: user-defined tiles, stored in settings.json
 const SC_ICONS = ['link', 'terminal', 'bulb', 'window', 'globe', 'bolt', 'play', 'music', 'github', 'printer', 'moon', 'home'];
-const SC_ACTIONS = ['playpause', 'next', 'prev', 'mute', 'sleep'];
+const SC_ACTIONS = ['playpause', 'next', 'prev', 'mute', 'sleep', 'mic'];
 function cleanShortcuts(list) {
   if (!Array.isArray(list) || list.length > 24) throw new Error('up to 24 shortcuts');
   return list.map(x => {
@@ -404,6 +435,13 @@ async function api(req, res, url) {
     console.log(`\n  Paired a new device (${devices.at(-1).label}).\n`);
     return send(res, 200, { token: key });
   }
+  if (req.method === 'POST' && url.pathname === '/api/captures/pull') {
+    if (limited(ip)) return send(res, 429, { error: 'too many attempts' });
+    if (!webhookAuthed(req)) { fails.get(ip)?.push(Date.now()) ?? fails.set(ip, [Date.now()]); return send(res, 401, { error: 'unauthorized' }); }
+    const b = await readJson(req, 512), items = await loadCaptures();      // oldest first, the order a notes file wants
+    if (b.clear === true) await saveCaptures([]);
+    return send(res, 200, { items, markdown: captureMarkdown(items), cleared: b.clear === true });
+  }
   if (req.method === 'POST' && (url.pathname === '/api/push' || url.pathname === '/api/value')) {
     if (limited(ip)) return send(res, 429, { error: 'too many attempts' });
     if (!webhookAuthed(req)) { fails.get(ip)?.push(Date.now()) ?? fails.set(ip, [Date.now()]); return send(res, 401, { error: 'unauthorized' }); }
@@ -411,8 +449,7 @@ async function api(req, res, url) {
     if (url.pathname === '/api/push') {
       const level = ['info', 'warn', 'error'].includes(b.level) ? b.level : 'info';
       if (!b.message && !b.title) return send(res, 400, { error: 'message or title required' });
-      inbox.unshift({ id: ++inboxId, ts: Date.now(), title: clip(b.title, 80), message: clip(b.message, 300), level });
-      inbox.length = Math.min(inbox.length, 20);
+      notify(b.title, b.message, level);
     } else {
       const key = clip(b.key, 40);
       if (!/^[a-z0-9_-]+$/i.test(key)) return send(res, 400, { error: 'key must be letters, digits, - or _' });
@@ -443,6 +480,10 @@ async function api(req, res, url) {
     if (!host.enabled) return send(res, 200, { [k]: null });
     try { return send(res, 200, { [k]: await host[k === 'shortcuts' ? 'shortcutList' : k]() }); } catch (e) { return send(res, 200, { [k]: null, error: e.message }); }
   }
+  if (req.method === 'GET' && url.pathname === '/api/mic') {
+    if (!host.enabled) return send(res, 200, { mic: null });
+    try { return send(res, 200, { mic: await host.mic() }); } catch (e) { return send(res, 200, { mic: null, error: e.message }); }
+  }
   if (req.method === 'POST' && url.pathname === '/api/ctl') {
     const { action, value } = await readJson(req);
     if (!host.enabled) return send(res, 400, { error: 'no host connected' });
@@ -463,6 +504,22 @@ async function api(req, res, url) {
     if (!Number.isInteger(level) || level < 0 || level > 100) return send(res, 400, { error: 'level must be 0-100' });
     await host.setVolume(level);
     return send(res, 200, { ok: true });
+  }
+  if (url.pathname === '/api/captures') {
+    if (req.method === 'GET') return send(res, 200, { items: (await loadCaptures()).slice().reverse() });
+    if (req.method === 'POST') {
+      const b = await readJson(req, 4096), text = clip(b.text, MAX_CAPTURE).trim();
+      if (!text) return send(res, 400, { error: 'nothing to save' });
+      const list = await loadCaptures();
+      list.push({ id: crypto.randomBytes(5).toString('hex'), ts: Date.now(), text, src: b.src === 'voice' ? 'voice' : 'text' });
+      await saveCaptures(list.slice(-MAX_CAPTURES));
+      return send(res, 200, { ok: true });
+    }
+    if (req.method === 'DELETE') {
+      const id = url.searchParams.get('id') || '';
+      await saveCaptures(id === 'all' ? [] : (await loadCaptures()).filter(c => c.id !== id));
+      return send(res, 200, { ok: true });
+    }
   }
   if (url.pathname === '/api/notes') {
     if (req.method === 'GET') {
@@ -492,7 +549,7 @@ async function api(req, res, url) {
   if (req.method === 'POST' && url.pathname === '/api/action') {
     const { action, name, value } = await readJson(req);
     if (!host.enabled) return send(res, 400, { error: 'no host connected' });
-    try { await host.action(action, action === 'seek' ? value : name); return send(res, 200, { ok: true }); } catch (e) { return send(res, 400, { error: e.message }); }
+    try { const r = await host.action(action, action === 'seek' ? value : name); return send(res, 200, { ok: true, ...(r || {}) }); } catch (e) { return send(res, 400, { error: e.message }); }
   }
   if (req.method === 'GET' && url.pathname === '/api/ha') {
     if (!haOn) return send(res, 200, { entities: [] });
@@ -736,6 +793,12 @@ async function admin(req, res, url) {
     if (r === 'connections' && req.method === 'GET') return send(res, 200, connView());
     if (r === 'connections' && req.method === 'PUT') { await saveConn(await readJson(req)); return send(res, 200, connView()); }
     if (r.startsWith('test/') && req.method === 'POST') return send(res, 200, await testConn(r.slice(5)));
+    if (r === 'alerts' && req.method === 'GET') {
+      const rules = ((await getSettings()).alerts || {}).rules || [];
+      return send(res, 200, { rules, metrics: METRICS, levels: LEVELS, last: alertLast, active: rules.filter(x => alertMem.get(x.id)?.active).map(x => x.id) });
+    }
+    if (r === 'alerts' && req.method === 'PUT') { const cur = await getSettings(); cur.alerts = cleanAlerts(await readJson(req)); await saveSettings(cur); alertMem.clear(); return send(res, 200, { rules: cur.alerts.rules }); }
+    if (r === 'alerts/check' && req.method === 'POST') { const l = await alertTick(); return send(res, 200, { last: l, active: [...alertMem].filter(([, m]) => m.active).map(([id]) => id) }); }
     if (r === 'diag') return send(res, 200, await diag());
     if (r === 'logs') return send(res, 200, { logs: LOGS });
     if (r === 'devices' && req.method === 'GET') return send(res, 200, { devices: devices.map(({ id, label, created }) => ({ id, label, created })) });
@@ -744,7 +807,7 @@ async function admin(req, res, url) {
     }
     if (r === 'pair-code' && req.method === 'POST') { startPairing(); return send(res, 200, { code: pairing.code, expires: pairing.exp }); }
     if (r === 'test-notification' && req.method === 'POST') {
-      inbox.unshift({ id: ++inboxId, ts: Date.now(), title: 'Admin', message: 'Test notification from the admin page', level: 'info' }); inbox.length = Math.min(inbox.length, 20);
+      notify('Admin', 'Test notification from the admin page');
       return send(res, 200, { ok: true });
     }
     if (r === 'clear-caches' && req.method === 'POST') { host.cache = null; wxCache = aiCache = prCache = null; return send(res, 200, { ok: true }); }

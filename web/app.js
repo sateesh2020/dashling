@@ -1,6 +1,7 @@
 import { icon, hydrate } from './icons.js';
 import { WIDGETS, DEFAULT_LAYOUT } from './widgets.js';
 import { mountExtras } from './extras.js';
+import { mountDeck } from './deck.js';
 const $ = id => document.getElementById(id);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
@@ -97,7 +98,7 @@ function moveLens() {       // slide the glass selection pill under the active d
   if (d.scrollWidth > d.clientWidth) d.scrollTo({ left: b.offsetLeft - (d.clientWidth - b.offsetWidth) / 2, behavior: 'smooth' });
 }
 function setIdx(i) {
-  idx = i; $('page-title').textContent = TITLES[i]; store.set('dl_page', i); if (typeof X !== 'undefined' && !$('shell').hidden) X.refresh();
+  idx = i; $('page-title').textContent = TITLES[i]; store.set('dl_page', i); if (typeof X !== 'undefined' && !$('shell').hidden) { X.refresh(); DK.refresh(); }
   if (typeof pollFans === 'function' && !$('shell').hidden) { pollFans(); pollTemps(); pollPower(); pollDisplay(); pollCalendar(); pollDocker(); pollObs(); }
   dockBtns.forEach((b, n) => b.classList.toggle('on', n === i));
   $('nav-prev').classList.toggle('off', i === 0); $('nav-next').classList.toggle('off', i === TITLES.length - 1);
@@ -430,6 +431,7 @@ function setArt(url) {
 const WMO = c => c === 0 ? ['☀️', 'Clear'] : c <= 2 ? ['⛅', 'Partly cloudy'] : c === 3 ? ['☁️', 'Overcast'] : c <= 48 ? ['🌫️', 'Fog']
   : c <= 57 ? ['🌦️', 'Drizzle'] : c <= 67 ? ['🌧️', 'Rain'] : c <= 77 ? ['❄️', 'Snow'] : c <= 82 ? ['🌧️', 'Showers'] : c <= 86 ? ['🌨️', 'Snow showers'] : ['⛈️', 'Thunderstorm'];
 const X = mountExtras({ api, $, el, pageHas, getIdx: () => idx, WMO, token: () => token });
+const DK = mountDeck({ api, $, el, icon, pageHas, getIdx: () => idx });
 let wxRetry = null;
 async function loadWeather() {
   const body = $('wx-body');
@@ -802,7 +804,7 @@ $('pr-cancel').addEventListener('click', e => {           // two taps, so a stra
 
 // ---------------------------------------------------------------- shortcuts (your own tiles)
 let SC = { shortcuts: [], icons: [], actions: [], ha: [] }, scEdit = false, scIcon = 'link';
-const ACTION_NAMES = { playpause: 'Play / Pause', next: 'Next track', prev: 'Previous track', mute: 'Mute', sleep: 'Sleep display' };
+const ACTION_NAMES = { playpause: 'Play / Pause', next: 'Next track', prev: 'Previous track', mute: 'Mute', sleep: 'Sleep display', mic: 'Mic mute / unmute' };
 async function loadShortcuts() { try { SC = await api('/api/shortcuts'); renderShortcuts(); renderScForm(); } catch {} }
 async function saveShortcuts(list) {
   const r = await api('/api/shortcuts', { method: 'PUT', body: JSON.stringify({ shortcuts: list }) });
@@ -869,6 +871,35 @@ $('themes').replaceChildren(...THEMES.map(([id, name, hint]) => {
 $('theme-btn').addEventListener('click', () => { const h = !$('themes').hidden; $('themes').hidden = h; $('theme-btn').setAttribute('aria-expanded', String(!h)); });
 document.addEventListener('pointerdown', e => { if (!$('themes').hidden && !e.target.closest('#themes, #theme-btn')) { $('themes').hidden = true; $('theme-btn').setAttribute('aria-expanded', 'false'); } });
 applyTheme(document.documentElement.getAttribute('data-theme') || 'glass');
+
+// ---- scheduled themes: a day theme and a night theme that switch at set times (per device).
+// A manual pick lasts until the next switch. The logic lives in schedule.js, shared with theme-boot.js.
+const SCHED = window.DLSchedule;
+let SCH = SCHED.clean((() => { try { return JSON.parse(store.get('dl_theme_sched')); } catch { return null; } })());
+function applySchedule(force) {
+  if (!SCH.on) return;
+  const c = SCHED.current(SCH);
+  if (!force && store.get('dl_sched_key') === c.key) return;
+  store.set('dl_sched_key', c.key); applyTheme(c.theme);
+}
+function saveSchedule() { store.set('dl_theme_sched', JSON.stringify(SCH)); }
+function renderScheduleBox() {
+  const box = $('theme-sched') || (() => { const d = el('div', 'sched'); d.id = 'theme-sched'; $('themes').append(d); return d; })();
+  const row = (label, ...kids) => { const r = el('label', 'sched-row'); r.append(el('span', '', label), ...kids); return r; };
+  const themeSel = (key) => { const sel = el('select', 'input sched-in'); for (const [id, name] of THEMES) { const o = el('option', '', name); o.value = id; sel.append(o); } sel.value = SCH[key];
+    sel.addEventListener('change', () => { SCH[key] = sel.value; saveSchedule(); applySchedule(true); }); return sel; };
+  const timeIn = (key) => { const i = el('input', 'input sched-in'); i.type = 'time'; i.value = SCH[key];
+    i.addEventListener('change', () => { const next = { ...SCH, [key]: i.value }; if (!i.value || !SCHED.valid(next)) { i.value = SCH[key]; return; } SCH = next; saveSchedule(); applySchedule(true); }); return i; };
+  const on = el('input'); on.type = 'checkbox'; on.checked = SCH.on; on.id = 'sched-on';
+  on.addEventListener('change', () => { SCH.on = on.checked; saveSchedule(); if (SCH.on) applySchedule(true); renderScheduleBox(); });
+  const head = el('label', 'sched-head'); head.append(on, el('b', '', 'Change theme by time of day'));
+  box.replaceChildren(head);
+  if (SCH.on) { box.append(row('Day theme', themeSel('day')), row('Day starts', timeIn('dayAt')), row('Night theme', themeSel('night')), row('Night starts', timeIn('nightAt')), el('small', 'muted', 'Picking a theme by hand lasts until the next switch.')); }
+}
+renderScheduleBox();
+applySchedule(false);
+setInterval(() => applySchedule(false), 30_000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) applySchedule(false); });
 if (document.fonts?.ready) document.fonts.ready.then(() => moveLens());
 
 // glass specular: a soft highlight follows the finger / pointer across each card
@@ -890,7 +921,7 @@ let timers = [];
 function startPolling() {
   stopPolling(); pollStats(); pollNP(); loadFeed(); pollFans(); pollTemps(); pollPower(); pollDisplay(); pollCalendar(); pollDocker(); pollObs();
   loadCode(); loadPrinter(); loadAI();
-  timers = [...X.timers.map(([f, ms]) => setInterval(f, ms)), setInterval(pollStats, 2500), setInterval(pollFans, 6000), setInterval(pollPower, 5000), setInterval(pollDisplay, 4000), setInterval(pollCalendar, 60_000), setInterval(pollDocker, 5000), setInterval(pollObs, 3000), setInterval(pollTemps, 5000), setInterval(pollNP, 2000), setInterval(loadFeed, 5000), setInterval(loadWeather, 600_000),
+  timers = [...X.timers.map(([f, ms]) => setInterval(f, ms)), ...DK.timers.map(([f, ms]) => setInterval(f, ms)), setInterval(pollStats, 2500), setInterval(pollFans, 6000), setInterval(pollPower, 5000), setInterval(pollDisplay, 4000), setInterval(pollCalendar, 60_000), setInterval(pollDocker, 5000), setInterval(pollObs, 3000), setInterval(pollTemps, 5000), setInterval(pollNP, 2000), setInterval(loadFeed, 5000), setInterval(loadWeather, 600_000),
     setInterval(loadCode, 300_000), setInterval(loadAI, 30_000), setInterval(() => { if (pageHas(idx, 'stocks')) loadStocks(); }, 60_000), setInterval(() => { if (printerOn) loadPrinter(); }, 4000), setInterval(syncLayout, 15_000)];
 }
 function stopPolling() { timers.forEach(clearInterval); timers = []; }
@@ -915,7 +946,7 @@ async function start() {
   $('login').hidden = true; $('shell').hidden = false;
   idx = Number(store.get('dl_page') || 0); await syncLayout(true);
   try { const n = await api('/api/notes'); notes.value = n.text || ''; } catch {}
-  startPolling(); loadWeather(); loadApps(); loadShortcuts(); X.refresh();
+  startPolling(); loadWeather(); loadApps(); loadShortcuts(); X.refresh(); DK.refresh();
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 token ? start() : showLogin();

@@ -38,7 +38,7 @@ await copy('THIRD_PARTY_NOTICES.md', 'fonts/LICENSES.txt');
 await copy('docs/img', 'img');
 
 // ---- the panel, as a static demo
-for (const f of ['app.js', 'extras.js', 'icons.js', 'widgets.js', 'theme-boot.js', 'style.css', 'index.html', 'manifest.webmanifest', 'fonts', 'icons']) await copy(`web/${f}`, `demo/${f}`);
+for (const f of ['app.js', 'extras.js', 'deck.js', 'icons.js', 'widgets.js', 'schedule.js', 'theme-boot.js', 'style.css', 'index.html', 'manifest.webmanifest', 'fonts', 'icons']) await copy(`web/${f}`, `demo/${f}`);
 await copy('THIRD_PARTY_NOTICES.md', 'demo/fonts/LICENSES.txt');
 await copy('scripts/demo/data.mjs', 'demo/data.mjs');
 await copy('site/demo-shim.mjs', 'demo/demo-shim.mjs');

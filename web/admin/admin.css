@@ -69,3 +69,10 @@ dialog::backdrop{background:#0008}dialog h3{margin:0 0 10px}dialog textarea{font
 .pv-dock button{width:26px;height:26px;border:0;border-radius:8px;background:none;color:#8f9ac0;display:grid;place-items:center;cursor:pointer}
 .pv-dock button.on{background:#2f6df6;color:#fff}.pv-dock svg{width:14px;height:14px}
 @media (max-width:1100px){.split{grid-template-columns:1fr}.preview{position:static}}
+
+.al-rule{display:block!important;padding:12px 0!important}
+.al-top{display:flex;gap:10px;align-items:center}.al-top input[type=text]{flex:1;min-width:0;font-weight:600}.al-top input[type=checkbox]{width:18px;height:18px}
+.al-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-top:10px;align-items:end}
+.al-f{display:flex;flex-direction:column;gap:3px;font-size:12px}.al-f select{width:100%;padding:6px 9px;font-size:14px}
+.al-f input[type=number]{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 9px;width:100%}
+.al-grid .chk{grid-column:1/-1}

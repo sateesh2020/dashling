@@ -125,6 +125,14 @@ Open `http://<your-computer-ip>:8787` and pair with the code, same as above. Chr
 
 Then tap the Chrome menu, **Install app**. The panel also works without installing; you just keep the browser bars. The browser version has no keep-awake control, so raise the phone's screen timeout (the Android app keeps the screen on by itself).
 
+## Scheduled themes, meeting deck, quick capture, alerts
+
+- **Scheduled themes.** Tap the palette button, tick *Change theme by time of day*, and pick a day theme, a night theme and the two switch times. It is per device. A theme you pick by hand lasts until the next switch.
+- **Meeting deck** (the *Meeting* page): mic mute with its state (red when muted), mute speakers, OBS record, hide screen, lock. The mic is the system input volume (macOS: set to 0 and restored; Linux: `pactl`), so it works with any meeting app. It cannot switch a camera off, and the mic tile is not supported on Windows yet. The mic is also available as a shortcut action.
+- **Quick capture** (on the *Focus* page): type a note, or tap the mic button where the browser supports speech recognition (HTTPS or localhost only; otherwise use your keyboard's dictation key). Notes are kept in the data volume, with copy as Markdown, download and clear. A script on your computer can pull them with the webhook key:
+  `curl -s -X POST -H "Authorization: Bearer $WEBHOOK_TOKEN" -d '{"clear":true}' http://<host>:8787/api/captures/pull` returns `items` and a `markdown` string, oldest first, and clears the list when `clear` is true.
+- **Alerts** (admin page, *Alerts* tab): rules on CPU, memory, disk, battery, hottest core, load, containers not running, computer unreachable and print finished. A rule fires once after the metric has been past its threshold for N minutes, can remind you every M minutes, and can say when it is back to normal. Alerts land in the Inbox page. The server checks once a minute, and only while at least one rule is enabled.
+
 ## Admin page
 
 Open **http://localhost:8788** on the computer that runs Docker (change the port with `DASHLING_ADMIN_PORT`). It is published on the loopback interface only, so phones and other machines on your network cannot reach it, and the panel's own port refuses `/admin`.

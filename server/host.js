@@ -229,6 +229,7 @@ export class HostConnector {
     return this.cached('docker', 4000, 'docker-ps', out => ({ down: /docker_down=1/.test(out),
       containers: out.split('\n').filter(l => l.includes('|')).map(l => { const [name, state, status, image] = l.split('|'); return { name, state, status, image, self: /dashling/.test(name) }; }) }));
   }
+  mic() { return this.cached('mic', 2000, 'mic-get', out => { const o = this.kv(out); return { none: o.mic_none === '1', muted: o.mic_muted === '1' }; }); }
   shortcutList() { return this.cached('shortcuts', 30_000, 'shortcuts', out => out.split('\n').map(x => x.trim()).filter(Boolean)); }
   async control(name, arg) {
     let cmd;
@@ -259,6 +260,11 @@ export class HostConnector {
     if (name === 'seek') {
       if (!Number.isInteger(arg) || arg < 0 || arg > 99999) throw new Error('bad position');
       cmd = `media-seek ${arg}`;
+    }
+    if (name === 'mic') {                                    // toggles, and the gate says which state it ended in
+      const o = this.kv(await this.run('mic-toggle'));
+      if (this.xc) this.xc.mic = null;
+      return { muted: o.mic_muted === '1' };
     }
     if (name === 'open-app') {
       if (typeof arg !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,40}$/.test(arg)) throw new Error('bad app name');

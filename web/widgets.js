@@ -51,6 +51,8 @@ export const WIDGETS = [
   { id: 'ha',        name: 'Home Assistant',      w: 6,  resize: true },
   { id: 'timer',     name: 'Timer / Pomodoro',    w: 6,  resize: true },
   { id: 'notes',     name: 'Notes',               w: 6,  resize: true },
+  { id: 'capture',   name: 'Quick capture (typed or spoken notes)', w: 6, resize: true },
+  { id: 'meeting',   name: 'Meeting deck (mic, record, hide screen)', w: 6, resize: true },
   { id: 'inbox',     name: 'Notifications',       w: 7,  resize: true },
   { id: 'values',    name: 'Pushed values',       w: 5,  resize: true },
 ];
@@ -72,7 +74,8 @@ export const DEFAULT_LAYOUT = {
     P('printer', 'Printer', 'printer', ['printer']),
     P('media', 'Media', 'music', ['media']),
     P('shortcuts', 'Shortcuts', 'bolt', ['shortcuts', 'media-keys', 'apps', 'ha']),
-    P('focus', 'Focus', 'timer', ['timer', 'notes']),
+    P('focus', 'Focus', 'timer', ['timer', 'capture', 'notes']),
+    P('meeting', 'Meeting', 'video', ['meeting']),
     P('inbox', 'Inbox', 'bell', ['inbox', 'values']),
   ],
 };
